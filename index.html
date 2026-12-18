@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101421">
   <title>小智 · 语音对话</title>
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=2">
 </head>
 <body>
   <main>
@@ -19,7 +19,12 @@
           <label>客户端 ID<input name="client" required spellcheck="false" autocomplete="off" maxlength="128"></label>
           <label>设备 Token<input name="token" type="password" required autocomplete="off" maxlength="2048"></label>
         </div>
-        <p class="hint">使用你已绑定的设备。不在浏览器中保存 Token。</p>
+        <div class="remember-row">
+          <label><input id="remember" type="checkbox" checked> 在此浏览器记住连接</label>
+          <button id="forget" type="button">清除已保存设置</button>
+        </div>
+        <p class="hint">连接成功后，本机会记住设备信息和 Token。共享设备请关闭。</p>
+        <p class="hint" id="saved-status" role="status"></p>
       </details>
       <div class="connection-bar"><button id="connect" type="submit">连接</button><button id="disconnect" type="button" hidden>断开</button><p id="error" role="alert"></p></div>
     </form>
@@ -33,6 +38,6 @@
       <button type="button" id="talk" disabled>开始说话</button>
     </footer>
   </main>
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.js?v=2"></script>
 </body>
 </html>

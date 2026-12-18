@@ -13,3 +13,9 @@ button{cursor:pointer;min-height:42px;white-space:nowrap}button:disabled{opacity
 .conversation{flex:1;min-height:8rem;display:flex;flex-direction:column}h2{font-size:.97rem;color:var(--muted)}ol{list-style:none;padding:0;margin:8px 0 0;overflow:auto;max-height:48dvh;display:grid;gap:8px}li{padding:8px 10px;background:#263149;border-radius:10px;overflow-wrap:anywhere}li[data-speaker="你"]{background:#214239}li span{display:block;color:var(--accent);font-size:.76rem}.empty{margin:auto;text-align:center}
 footer{padding-bottom:env(safe-area-inset-bottom)}#talk{min-width:8rem}[hidden]{display:none!important}
 @media(max-width:365px){.settings{grid-template-columns:1fr}}
+
+.remember-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;margin-top:10px;font-size:.85rem}
+.remember-row label{display:flex;align-items:center;gap:6px}
+.remember-row input{width:auto;margin:0;accent-color:var(--accent)}
+#forget{width:auto;min-height:32px;padding:4px 0;border:0;background:transparent;color:var(--muted);font:inherit;box-shadow:none;text-decoration:underline}
+#saved-status:empty{display:none}

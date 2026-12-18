@@ -3,6 +3,69 @@ import { createDecoder, createEncoder } from './vendor/dist/index.js';
 const form = document.querySelector('#connection');
 const settings = document.querySelector('#settings');
 const connect = document.querySelector('#connect');
+const remember = document.querySelector('#remember');
+const forget = document.querySelector('#forget');
+const savedStatus = document.querySelector('#saved-status');
+const endpointInput = form.elements.endpoint;
+const tokenInput = form.elements.token;
+const storageKey = 'xiaozhi.connection.v1';
+const rememberKey = 'xiaozhi.remember.v1';
+let tokenEndpoint = null;
+
+function forgetSaved() {
+  try {
+    localStorage.removeItem(storageKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function setRememberPreference(enabled) {
+  try {
+    if (enabled) localStorage.removeItem(rememberKey);
+    else localStorage.setItem(rememberKey, 'off');
+  } catch {
+    // This preference is best effort when browser storage is disabled.
+  }
+}
+
+try {
+  remember.checked = localStorage.getItem(rememberKey) !== 'off';
+  const saved = remember.checked ? JSON.parse(localStorage.getItem(storageKey)) : null;
+  if (saved && ['endpoint', 'deviceId', 'clientId', 'token'].every(key => typeof saved[key] === 'string' && saved[key])) {
+    endpointInput.value = saved.endpoint;
+    form.elements.device.value = saved.deviceId;
+    form.elements.client.value = saved.clientId;
+    tokenInput.value = saved.token;
+    tokenEndpoint = saved.endpoint;
+  }
+} catch {
+  // The browser may block storage, or the saved entry may be invalid.
+}
+
+endpointInput.addEventListener('input', () => {
+  if (tokenEndpoint && endpointInput.value.trim() !== tokenEndpoint) {
+    tokenInput.value = '';
+    tokenEndpoint = null;
+  }
+});
+remember.addEventListener('change', () => {
+  setRememberPreference(remember.checked);
+  if (remember.checked) savedStatus.textContent = '';
+  if (!remember.checked) savedStatus.textContent = forgetSaved() ? '已关闭本机保存。' : '浏览器不允许清除已保存设置。';
+});
+forget.addEventListener('click', () => {
+  const removed = forgetSaved();
+  remember.checked = false;
+  setRememberPreference(false);
+  form.elements.device.value = '';
+  form.elements.client.value = '';
+  tokenInput.value = '';
+  tokenEndpoint = null;
+  endpointInput.value = endpointInput.defaultValue;
+  savedStatus.textContent = removed ? '已清除本机保存的连接设置。' : '浏览器不允许清除已保存设置。';
+});
 const disconnect = document.querySelector('#disconnect');
 const talk = document.querySelector('#talk');
 const mode = document.querySelector('#mode');
@@ -169,6 +232,15 @@ async function handle(s, data) {
     s.decoder = decoder;
     clearTimeout(s.setupTimer);
     s.stage = 'established';
+    if (remember.checked) {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(s.credentials));
+        savedStatus.textContent = '已记住这次连接。';
+      } catch {
+        savedStatus.textContent = '浏览器不允许保存，下次需要重新填写。';
+      }
+    }
+    s.credentials = null;
     settings.open = false;
     show(s,'idle');
   } else if (s.stage === 'established' && type === 'stt') {
@@ -199,14 +271,31 @@ form.addEventListener('submit', event => {
       throw new Error('请使用 wss://；仅本机测试允许 ws://。');
     }
     if (endpoint.search || endpoint.hash || endpoint.username || endpoint.password) throw new Error('连接地址不能包含凭据、参数或片段。');
+    if (tokenEndpoint && tokenEndpoint !== endpoint.href) {
+      tokenInput.value = '';
+      tokenEndpoint = null;
+      throw new Error('连接地址已更改，请重新输入设备 Token。');
+    }
+    const credentials = {
+      endpoint: endpoint.href, deviceId: values.get('device').trim(),
+      clientId: values.get('client').trim(), token: values.get('token').trim(),
+    };
+    if (!credentials.deviceId || !credentials.clientId || !credentials.token) {
+      throw new Error('请填写设备 ID、客户端 ID 和设备 Token。');
+    }
+    tokenEndpoint = endpoint.href;
     ctx = new AudioContext();
     ctx.resume().catch(() => {});
     const socket = new WebSocket(endpoint);
     socket.binaryType = 'arraybuffer';
-    const s = {ctx,socket,state:'connecting',stage:'relay',playing:new Set(),nextAudio:0};
+    const s = {ctx,socket,credentials,state:'connecting',stage:'relay',playing:new Set(),nextAudio:0};
     current = s;
     s.setupTimer = setTimeout(() => end(s,'等待小智响应超时，请检查设备凭据。'),15000);
-    socket.onopen = () => send(s,{type:'connect',deviceId:values.get('device').trim(),clientId:values.get('client').trim(),token:values.get('token').trim()});
+    socket.onopen = () => {
+      socket.onopen = null;
+      const { deviceId, clientId, token } = credentials;
+      send(s, { type:'connect', deviceId, clientId, token });
+    };
     socket.onmessage = ({data}) => handle(s,data).catch(() => end(s,'处理小智音频或消息时出错。'));
     socket.onerror = () => end(s,'WebSocket 连接失败，请检查中继地址。');
     socket.onclose = () => end(s,s.stage === 'established' ? '连接已结束。' : '小智未接受连接，请检查设备 ID、客户端 ID 和 Token。');
