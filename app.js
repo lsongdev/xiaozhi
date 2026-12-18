@@ -1,4 +1,4 @@
-import { createDecoder, createEncoder } from './vendor/dist/index.js';
+import { createDecoder, createEncoder } from 'https://lsong.org/scripts/vendor/opus/index.js?release=220268a';
 
 const form = document.querySelector('#connection');
 const settings = document.querySelector('#settings');
