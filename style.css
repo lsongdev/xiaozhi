@@ -19,3 +19,7 @@ footer{padding-bottom:env(safe-area-inset-bottom)}#talk{min-width:8rem}[hidden]{
 .remember-row input{width:auto;margin:0;accent-color:var(--accent)}
 #forget{width:auto;min-height:32px;padding:4px 0;border:0;background:transparent;color:var(--muted);font:inherit;box-shadow:none;text-decoration:underline}
 #saved-status:empty{display:none}
+
+.session-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.session-actions #talk{min-width:0}
+#disconnect{color:#ffb3b3}

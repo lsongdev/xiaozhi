@@ -78,7 +78,7 @@ const text = {
   offline: ['未连接','开始说话'],
   connecting: ['正在连接','开始说话'],
   idle: ['已连接','开始说话'],
-  listening: ['正在听','结束说话'],
+  listening: ['正在听','发送这句话'],
   thinking: ['等小智回复','取消等待'],
   speaking: ['小智正在说','打断并说话'],
 };
@@ -122,18 +122,27 @@ function stopListening(s) {
   s.capture?.port.postMessage(false);
   s.stream?.getTracks().forEach(track => { track.enabled = false; });
 }
-function end(s, message = '') {
+function end(s, message = '', userEnded = false) {
   if (current !== s) return;
+  // Invalidate this session before closing the socket or touching audio resources.
+  // Pending permission, decoder, and playback callbacks cannot revive it.
   current = null;
   clearTimeout(s.setupTimer);
-  stopPlayback(s);
-  stopListening(s);
+  clearTimeout(s.resumeTimer);
+  s.socket.onopen = s.socket.onmessage = s.socket.onclose = s.socket.onerror = null;
+  if (s.socket.readyState < WebSocket.CLOSING) {
+    if (userEnded && s.stage === 'established' && s.state !== 'idle') {
+      try { send(s, { type:'abort' }); } catch {}
+    }
+    try { s.socket.close(1000); } catch {}
+  }
   s.stream?.getTracks().forEach(track => track.stop());
-  s.capture?.disconnect();
-  s.encoder?.free();
-  s.decoder?.free();
+  stopPlayback(s);
+  try { s.capture?.disconnect(); } catch {}
+  try { s.encoder?.free(); } catch {}
+  try { s.decoder?.free(); } catch {}
   s.ctx.close().catch(() => {});
-  if (s.socket.readyState < WebSocket.CLOSING) s.socket.close();
+  s.credentials = null;
   error.textContent = message;
   settings.open = true;
   render();
@@ -305,7 +314,8 @@ form.addEventListener('submit', event => {
     error.textContent = e.message || '无法开始连接。';
   }
 });
-disconnect.onclick = () => { if (current) end(current); };
+disconnect.onclick = () => { if (current) end(current, '', true); };
+window.addEventListener('pagehide', () => { if (current) end(current, '', true); });
 talk.onclick = () => {
   const s = current;
   if (!s) return;
