@@ -97,9 +97,17 @@ function render() {
   const auto = selectedMode() === 'auto';
   status.textContent = states[state];
   status.dataset.state = state;
-  connect.hidden = state !== 'offline';
-  talk.hidden = state === 'offline' || state === 'connecting';
-  disconnect.hidden = !s;
+  const connected = state !== 'offline' && state !== 'connecting';
+  const focus = document.activeElement;
+  const keyboardFocus = focus?.matches(':focus-visible');
+  connect.hidden = connected;
+  connect.textContent = state === 'connecting' ? '正在连接…' : '连接小智';
+  connect.setAttribute('aria-disabled', String(state === 'connecting'));
+  talk.hidden = !connected;
+  disconnect.disabled = !s;
+  disconnect.textContent = state === 'connecting' ? '取消连接' : '结束会话';
+  if (keyboardFocus && connected && focus === connect) talk.focus({preventScroll:true});
+  if (keyboardFocus && !s && (focus === talk || focus === disconnect)) connect.focus({preventScroll:true});
   settingsButton.disabled = Boolean(s);
   mode.disabled = state === 'connecting' || Boolean(s?.hold || s?.audioPending || s?.autoActive) || !['offline','idle'].includes(state);
   talk.dataset.active = String(state === 'listening' || Boolean(s?.hold || s?.autoActive));
@@ -123,10 +131,11 @@ function append(speaker, content) {
   item.dataset.speaker = speaker;
   label.textContent = speaker;
   item.append(label, document.createTextNode(content));
+  const follow = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 40;
   if (messages.children.length >= 100) messages.firstElementChild.remove();
   messages.append(item);
   empty.hidden = true;
-  messages.scrollTop = messages.scrollHeight;
+  if (follow) messages.scrollTop = messages.scrollHeight;
 }
 function send(s, message) {
   if (s.socket.readyState === WebSocket.OPEN) s.socket.send(JSON.stringify(message));
@@ -291,6 +300,7 @@ async function handle(s, data) {
 }
 
 connect.addEventListener('click', event => {
+  if (current) { event.preventDefault(); return; }
   if (form.checkValidity()) return;
   event.preventDefault();
   openSettings();
