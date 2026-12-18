@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101421">
+  <title>小智 · 语音对话</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main>
+    <header><div><p class="eyebrow">XIAOZHI</p><h1>小智语音</h1></div><div id="status" role="status">未连接</div></header>
+    <form id="connection">
+      <details open id="settings">
+        <summary>连接设置</summary>
+        <div class="settings">
+          <label>WebSocket<input name="endpoint" type="url" value="wss://api.lsong.org/xiaozhi" required spellcheck="false"></label>
+          <label>设备 ID<input name="device" placeholder="00:00:00:00:00:00" required spellcheck="false" autocomplete="off" pattern="([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}"></label>
+          <label>客户端 ID<input name="client" required spellcheck="false" autocomplete="off" maxlength="128"></label>
+          <label>设备 Token<input name="token" type="password" required autocomplete="off" maxlength="2048"></label>
+        </div>
+        <p class="hint">使用你已绑定的设备。不在浏览器中保存 Token。</p>
+      </details>
+      <div class="connection-bar"><button id="connect" type="submit">连接</button><button id="disconnect" type="button" hidden>断开</button><p id="error" role="alert"></p></div>
+    </form>
+    <section class="conversation" aria-labelledby="dialogue-title">
+      <h2 id="dialogue-title">对话</h2>
+      <ol id="messages" role="log" aria-live="polite"></ol>
+      <p class="empty" id="empty">连接小智后，点「开始说话」。</p>
+    </section>
+    <footer>
+      <label class="mode">模式 <select id="mode"><option value="auto">自动</option><option value="manual">手动</option></select></label>
+      <button type="button" id="talk" disabled>开始说话</button>
+    </footer>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
