@@ -1,7 +1,16 @@
-import { createDecoder, createEncoder } from 'https://lsong.org/scripts/vendor/opus/index.js?release=220268a';
+import { bindDialog, showDialog } from 'https://lsong.org/scripts/dom/dialog.js';
+import { createDecoder, createEncoder } from 'https://lsong.org/scripts/audio/opus/index.js?release=5595336';
 
 const form = document.querySelector('#connection');
 const settings = document.querySelector('#settings');
+const settingsButton = document.querySelector('#open-settings');
+bindDialog(settings);
+const openSettings = () => showDialog(settings, { initialFocus: '[data-dialog-close]' });
+settingsButton.onclick = openSettings;
+document.querySelector('#save-settings').onclick = () => {
+  if (!form.reportValidity()) return;
+  settings.close();
+};
 const connect = document.querySelector('#connect');
 const remember = document.querySelector('#remember');
 const forget = document.querySelector('#forget');
@@ -70,28 +79,38 @@ const disconnect = document.querySelector('#disconnect');
 const talk = document.querySelector('#talk');
 const mode = document.querySelector('#mode');
 const status = document.querySelector('#status');
+const guidance = document.querySelector('#guidance');
+const selectedMode = () => mode.querySelector(':checked').value;
 const error = document.querySelector('#error');
 const messages = document.querySelector('#messages');
 const empty = document.querySelector('#empty');
 const captureFormat = {format:'opus', sample_rate:16000, channels:1, frame_duration:60};
-const text = {
-  offline: ['未连接','开始说话'],
-  connecting: ['正在连接','开始说话'],
-  idle: ['已连接','开始说话'],
-  listening: ['正在听','发送这句话'],
-  thinking: ['等小智回复','取消等待'],
-  speaking: ['小智正在说','打断并说话'],
+const states = {
+  offline: '未连接', connecting: '正在连接', idle: '已连接',
+  listening: '正在听', thinking: '等小智回复', speaking: '小智正在说',
 };
 let current = null;
 
 function render() {
-  const state = current?.state || 'offline';
-  [status.textContent, talk.textContent] = text[state];
-  connect.hidden = Boolean(current);
-  disconnect.hidden = !current;
-  talk.disabled = state === 'offline' || state === 'connecting' || Boolean(current?.audioPending);
-  mode.disabled = state !== 'offline' && state !== 'idle';
+  const s = current;
+  const state = s?.state || 'offline';
+  const auto = selectedMode() === 'auto';
+  status.textContent = states[state];
+  status.dataset.state = state;
+  connect.hidden = state !== 'offline';
+  talk.hidden = state === 'offline' || state === 'connecting';
+  disconnect.hidden = !s;
+  settingsButton.disabled = Boolean(s);
+  mode.disabled = state === 'connecting' || Boolean(s?.hold || s?.audioPending || s?.autoActive) || !['offline','idle'].includes(state);
+  talk.dataset.active = String(state === 'listening' || Boolean(s?.hold || s?.autoActive));
+  talk.textContent = auto ? (s?.autoActive ? '暂停聆听' : '开始聆听')
+    : state === 'listening' ? (s.hold?.kind === 'toggle' ? '点击发送' : '松开发送')
+    : s?.hold ? '正在准备麦克风' : state === 'speaking' ? '按住打断并说话' : '按住说话';
+  guidance.textContent = auto
+    ? (s?.autoActive ? '小智会在回复后继续聆听，点暂停就会停止。' : '小智自动判断什么时候说完。')
+    : '按住说话，松开发送。';
 }
+mode.addEventListener('change', render);
 function show(s, state) {
   if (current !== s) return;
   s.state = state;
@@ -144,7 +163,6 @@ function end(s, message = '', userEnded = false) {
   s.ctx.close().catch(() => {});
   s.credentials = null;
   error.textContent = message;
-  settings.open = true;
   render();
 }
 function play(s, packet) {
@@ -196,21 +214,26 @@ async function prepareCapture(s) {
   s.capture = capture;
   return true;
 }
-async function listen(s) {
+async function listen(s, kind, stillActive) {
   if (current !== s || s.audioPending) return;
   s.audioPending = true;
   render();
   try {
     await s.ctx.resume();
-    if (!(await prepareCapture(s)) || current !== s) return;
-    if (s.state === 'speaking' || s.state === 'thinking') send(s,{type:'abort'});
+    if (!(await prepareCapture(s)) || current !== s || !stillActive()) return;
+    const interrupted = s.state === 'speaking' || s.state === 'thinking';
+    if (interrupted) send(s,{type:'abort'});
     stopPlayback(s);
-    s.mode = mode.value;
-    send(s,{type:'listen',state:'start',mode:s.mode});
+    s.mode = kind;
+    s.acceptReply = true;
+    send(s,{type:'listen',state:'start',mode:kind});
     s.stream.getTracks().forEach(track => { track.enabled = true; });
     s.capture.port.postMessage(true);
     show(s,'listening');
   } catch (e) {
+    if (current !== s) return;
+    s.autoActive = false;
+    s.hold = null;
     s.stream?.getTracks().forEach(track => track.stop());
     s.stream = null;
     error.textContent = e.name === 'NotAllowedError' ? '未获得麦克风权限。' : (e.message || '无法启用麦克风。');
@@ -250,24 +273,29 @@ async function handle(s, data) {
       }
     }
     s.credentials = null;
-    settings.open = false;
     show(s,'idle');
-  } else if (s.stage === 'established' && type === 'stt') {
+  } else if (s.stage === 'established' && s.acceptReply && type === 'stt') {
     append('你',content);
-  } else if (s.stage === 'established' && type === 'tts') {
+  } else if (s.stage === 'established' && s.acceptReply && type === 'tts') {
     if (state === 'start') { stopListening(s); show(s,'speaking'); }
     if (state === 'sentence_start' && s.state === 'speaking') append('小智',content);
     if (state === 'stop' && s.state === 'speaking') {
       show(s,'thinking');
       s.resumeTimer = setTimeout(() => {
         if (current !== s || s.state !== 'thinking') return;
-        if (s.mode === 'auto' && s.capture) void listen(s);
-        else show(s,'idle');
+        if (s.autoActive && s.capture) void listen(s, 'auto', () => s.autoActive);
+        else { s.acceptReply = false; show(s,'idle'); }
       }, Math.max(0, (s.nextAudio - s.ctx.currentTime) * 1000));
     }
   }
 }
 
+connect.addEventListener('click', event => {
+  if (form.checkValidity()) return;
+  event.preventDefault();
+  openSettings();
+  form.reportValidity();
+});
 form.addEventListener('submit', event => {
   event.preventDefault();
   if (current) return;
@@ -299,6 +327,7 @@ form.addEventListener('submit', event => {
     socket.binaryType = 'arraybuffer';
     const s = {ctx,socket,credentials,state:'connecting',stage:'relay',playing:new Set(),nextAudio:0};
     current = s;
+    if (settings.open) settings.close();
     s.setupTimer = setTimeout(() => end(s,'等待小智响应超时，请检查设备凭据。'),15000);
     socket.onopen = () => {
       socket.onopen = null;
@@ -316,19 +345,75 @@ form.addEventListener('submit', event => {
 });
 disconnect.onclick = () => { if (current) end(current, '', true); };
 window.addEventListener('pagehide', () => { if (current) end(current, '', true); });
-talk.onclick = () => {
+function pauseAuto(s) {
+  s.autoActive = false;
+  s.acceptReply = false;
+  if (['listening','thinking','speaking'].includes(s.state)) send(s,{type:'abort'});
+  stopListening(s);
+  stopPlayback(s);
+  show(s,'idle');
+}
+
+function startHold(kind, id) {
   const s = current;
-  if (!s) return;
+  if (selectedMode() !== 'manual' || !s || s.hold || s.audioPending || s.stage !== 'established') return false;
+  error.textContent = '';
+  const hold = { kind, id };
+  s.hold = hold;
+  void listen(s, 'manual', () => s.hold === hold);
+  return true;
+}
+
+function finishHold(kind, id, cancelled = false) {
+  const s = current;
+  if (!s?.hold || s.hold.kind !== kind || s.hold.id !== id) return;
+  s.hold = null;
   if (s.state === 'listening') {
     stopListening(s);
-    send(s,{type:'listen',state:'stop'});
-    show(s,'thinking');
-  } else if (s.state === 'thinking') {
-    send(s,{type:'abort'});
-    stopPlayback(s);
-    show(s,'idle');
-  } else if (s.state === 'idle' || s.state === 'speaking') {
-    error.textContent = '';
-    void listen(s);
+    send(s, cancelled ? {type:'abort'} : {type:'listen',state:'stop'});
+    if (cancelled) s.acceptReply = false;
+    show(s, cancelled ? 'idle' : 'thinking');
+  } else render();
+}
+talk.addEventListener('pointerdown', event => {
+  if (!event.isPrimary || event.button !== 0 || !startHold('pointer',event.pointerId)) return;
+  talk.setPointerCapture(event.pointerId);
+});
+talk.addEventListener('pointerup', event => finishHold('pointer',event.pointerId));
+for (const name of ['pointercancel','lostpointercapture']) {
+  talk.addEventListener(name, event => finishHold('pointer',event.pointerId,true));
+}
+talk.addEventListener('contextmenu', event => event.preventDefault());
+talk.addEventListener('keydown', event => {
+  if (event.code !== 'Space' || selectedMode() !== 'manual') return;
+  event.preventDefault();
+  if (!event.repeat) startHold('key','Space');
+});
+talk.addEventListener('keyup', event => {
+  if (event.code !== 'Space' || selectedMode() !== 'manual') return;
+  event.preventDefault();
+  finishHold('key','Space');
+});
+talk.addEventListener('blur', () => finishHold('key','Space',true));
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden || !current) return;
+  if (current.autoActive) pauseAuto(current);
+  if (current.hold) finishHold(current.hold.kind,current.hold.id,true);
+});
+talk.onclick = event => {
+  const s = current;
+  if (!s || s.stage !== 'established') return;
+  if (selectedMode() === 'auto') {
+    if (s.autoActive) pauseAuto(s);
+    else if (!s.audioPending) {
+      error.textContent = '';
+      s.autoActive = true;
+      void listen(s, 'auto', () => s.autoActive);
+    }
+  } else if (event.detail === 0) {
+    // Enter and assistive activation can toggle without needing to hold.
+    if (s.hold?.kind === 'toggle') finishHold('toggle',0);
+    else startHold('toggle',0);
   }
 };
+render();
