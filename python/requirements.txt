@@ -1,0 +1,4 @@
+opuslib==3.0.1
+PyAudio==0.2.14
+websocket_client==1.8.0
+rich==15.0.0
